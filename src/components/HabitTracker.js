@@ -35,7 +35,7 @@ function formatRepeatLabel(repeatDays = HABIT_REPEAT_DAYS) {
     .join(", ")
 }
 
-export default function HabitTracker({ onPositiveTick }) {
+export default function HabitTracker({ onPositiveTick, onSelectHabit }) {
   const { system, setSystem } = useTeesha()
   const [name, setName] = useState("")
   const [repeatDays, setRepeatDays] = useState(HABIT_REPEAT_DAYS)
@@ -67,7 +67,7 @@ export default function HabitTracker({ onPositiveTick }) {
 
     setSystem((current) => ({
       ...current,
-      habits: [...current.habits, { id: Date.now(), name: cleanName, repeatDays, streak: 0, lastCompletedDate: null }]
+      habits: [...current.habits, { id: Date.now(), name: cleanName, createdOn: todayKey, repeatDays, streak: 0, lastCompletedDate: null }]
     }))
     setName("")
     setRepeatDays(HABIT_REPEAT_DAYS)
@@ -126,11 +126,17 @@ export default function HabitTracker({ onPositiveTick }) {
 
   function removeHabit(id, habitName) {
     setSystem((current) => {
+      if (!current.habits.some((habit) => habit.id === id)) return current
       const currentLog = getDailyLog(current, todayKey)
 
       return updateDailyLog({
         ...current,
-        habits: current.habits.filter((habit) => habit.id !== id)
+        habits: current.habits.filter((habit) => habit.id !== id),
+        archivedHabits: [...(current.archivedHabits ?? []), {
+          ...current.habits.find((habit) => habit.id === id),
+          deletedOn: todayKey,
+          completedOnDeletion: currentLog.habitsCompleted.includes(habitName)
+        }]
       }, todayKey, (log) => ({
         ...log,
         habitsCompleted: (currentLog.habitsCompleted ?? []).filter((entry) => entry !== habitName)
@@ -151,12 +157,10 @@ export default function HabitTracker({ onPositiveTick }) {
     <section className="terminal-card px-3.5 py-3.5 sm:px-4 sm:py-4">
       <div className="section-heading mb-4">
         <div>
-          <div className="terminal-label hot-text">Habits</div>
-          <h3 className="data-title mt-2 text-sm text-white sm:text-base">Daily reinforcement</h3>
+          <h2 className="data-title">Today&apos;s habits</h2>
         </div>
         <div className="text-right">
-          <div className="terminal-chip-muted px-2.5 py-1 text-[0.68rem] sm:px-3 sm:text-xs">{completedCount} / {activeHabits.length || 0}</div>
-          <div className="terminal-subtext mt-2 text-xs">{remainingCount} left</div>
+          <div className="terminal-subtext text-xs">{remainingCount} left</div>
         </div>
       </div>
 
@@ -184,11 +188,17 @@ export default function HabitTracker({ onPositiveTick }) {
             <div
               key={habit.id}
               className="rounded-sm border border-white/8 bg-black/20 px-3 py-3 sm:px-4 sm:py-4"
-              onPointerDown={() => startHoldDelete(habit.id, habit.name)}
+              onPointerDown={(event) => {
+                if (!event.target.closest("button, input, label, summary, form")) startHoldDelete(habit.id, habit.name)
+              }}
+              onDoubleClick={(event) => {
+                if (!event.target.closest("button, input, label, summary, form")) onSelectHabit(habit.id)
+              }}
               onPointerUp={stopHoldDelete}
               onPointerLeave={stopHoldDelete}
               onPointerCancel={stopHoldDelete}
               onContextMenu={(event) => {
+                if (event.target.closest("button, input, label, summary, form")) return
                 event.preventDefault()
                 removeHabit(habit.id, habit.name)
               }}
@@ -197,7 +207,7 @@ export default function HabitTracker({ onPositiveTick }) {
                 <div className="min-w-0 flex-1">
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
-                      <div className="break-words text-sm font-semibold text-white sm:text-base">{habit.name}</div>
+                      <button type="button" className="habit-name break-words text-left text-sm font-semibold sm:text-base" onClick={() => onSelectHabit(habit.id)} title="View habit progress">{habit.name}</button>
                       <div className="terminal-subtext mt-1 text-[0.68rem] uppercase tracking-[0.12em]">{repeatLabel}</div>
                     </div>
                     <div className="text-xs font-semibold uppercase text-white/70 sm:text-sm">{habit.streak}d</div>
@@ -212,6 +222,15 @@ export default function HabitTracker({ onPositiveTick }) {
                   </StatusCheckbox>
                 </div>
               </div>
+              <HabitAmount key={todayKey} habit={habit} value={todayLog.habitAmounts?.[habit.id]} onSave={(amount, unit) => {
+                setSystem((current) => updateDailyLog({
+                  ...current,
+                  habits: current.habits.map((entry) => entry.id === habit.id ? { ...entry, amountUnit: unit } : entry)
+                }, todayKey, (log) => ({
+                  ...log,
+                  habitAmounts: { ...log.habitAmounts, [habit.id]: { amount, unit } }
+                })))
+              }} />
             </div>
           )
         })}
@@ -227,6 +246,7 @@ export default function HabitTracker({ onPositiveTick }) {
             }
           }}
           className="terminal-input min-w-0 flex-1 px-3 py-2.5 sm:py-3"
+          aria-label="Habit name"
           placeholder="Add habit"
         />
         <button type="button" onClick={addHabit} className="terminal-button shrink-0 px-3 py-2.5 text-xs sm:px-4 sm:py-3 sm:text-sm">+ Add</button>
@@ -254,7 +274,25 @@ export default function HabitTracker({ onPositiveTick }) {
         })}
       </div>
 
-      <div className="terminal-subtext mt-3 text-xs">Hold a habit to delete it.</div>
+      <div className="terminal-subtext mt-3 text-xs">Select a habit name for its chart. Hold a habit row to delete it.</div>
     </section>
+  )
+}
+
+function HabitAmount({ habit, value, onSave }) {
+  return (
+    <details className="habit-amount mt-3">
+      <summary>{value ? `Logged: ${value.amount} ${value.unit}`.trim() : "Log an amount"}</summary>
+      <form key={JSON.stringify(value)} className="mt-2 flex flex-wrap gap-2" onSubmit={(event) => {
+        event.preventDefault()
+        const fields = new FormData(event.currentTarget)
+        const amount = Number(fields.get("amount"))
+        if (Number.isFinite(amount) && amount >= 0) onSave(amount, fields.get("unit").trim())
+      }}>
+        <input className="terminal-input px-2 py-2" aria-label={`Amount for ${habit.name}`} name="amount" type="number" min="0" step="any" required defaultValue={value?.amount} placeholder="Amount" />
+        <input className="terminal-input px-2 py-2" aria-label={`Unit for ${habit.name}`} name="unit" maxLength={24} defaultValue={habit.amountUnit ?? value?.unit} placeholder="Unit (e.g. pages)" />
+        <button className="terminal-button-muted px-3 py-2" type="submit">Log</button>
+      </form>
+    </details>
   )
 }

@@ -13,7 +13,7 @@ export default function StatusCheckbox({
         type="checkbox"
         checked={checked}
         onChange={onChange}
-        className="sr-only peer"
+        className="peer"
       />
 
       <span className="terminal-checkbox" aria-hidden="true">

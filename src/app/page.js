@@ -1,561 +1,189 @@
-"use client"
+﻿"use client"
 
-import { useMemo, useState } from "react"
-import {
-  Area,
-  AreaChart,
-  Bar,
-  BarChart,
-  CartesianGrid,
-  ReferenceLine,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis
-} from "recharts"
+import { useState } from "react"
+import { Area, AreaChart, CartesianGrid, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts"
+import DashboardShell from "@/components/DashboardShell"
+import DataControls from "@/components/DataControls"
+import HabitReminders from "@/components/HabitReminders"
 import HabitTracker from "@/components/HabitTracker"
+import MoneyTracker from "@/components/MoneyTracker"
+import SleepTracker from "@/components/SleepTracker"
 import { useTeesha } from "@/context/TeeshaContext"
-import {
-  getDailyLog,
-  getHabitCompletionStats,
-  updateDailyLog
-} from "@/lib/dashboard"
+import { getDailyLog, getHabitCompletionStats, updateDailyLog } from "@/lib/dashboard"
 import { getDayKey, isHabitScheduledForDay } from "@/lib/systemLogic"
 import { getQuoteOfTheDay } from "@/lib/quotes"
-import { getRussianWordByOffset, getRussianWordOfTheDay } from "@/lib/russianWords"
 
-const SLEEP_TARGET = 8
-
-function clamp(value, min, max) {
-  return Math.min(max, Math.max(min, value))
-}
-
-function parseDayKey(dayKey) {
-  const [year, month, day] = String(dayKey).split("-").map(Number)
-  return new Date(year, (month || 1) - 1, day || 1)
-}
-
-function formatDayKey(date) {
-  const year = date.getFullYear()
-  const month = String(date.getMonth() + 1).padStart(2, "0")
-  const day = String(date.getDate()).padStart(2, "0")
-  return `${year}-${month}-${day}`
-}
-
-function getRecentDays(days = 7) {
-  const today = parseDayKey(getDayKey())
-
-  return Array.from({ length: days }, (_, index) => {
-    const date = new Date(today)
-    date.setDate(today.getDate() - (days - 1 - index))
-    const dayKey = formatDayKey(date)
-
-    return {
-      dayKey,
-      label: dayKey.slice(5),
-      shortLabel: date.toLocaleDateString("en-US", { weekday: "short" })
-    }
+function recentDays(count, now) {
+  return Array.from({ length: count }, (_, index) => {
+    const date = new Date(now)
+    date.setDate(date.getDate() - count + 1 + index)
+    return { day: getDayKey(date), label: date.toLocaleDateString("en", { month: "short", day: "numeric" }) }
   })
 }
 
-function formatWordDate(date) {
-  return new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" }).format(date)
-}
-
-function repairText(value) {
-  if (typeof value !== "string") return ""
-  if (!/[\u00c3\u00c2\u00d0\u00d1\u00e2]/.test(value)) return value
-
-  try {
-    const bytes = Uint8Array.from(Array.from(value, (character) => character.charCodeAt(0) & 255))
-    return new TextDecoder("utf-8").decode(bytes)
-  } catch {
-    return value
-  }
-}
-
-function getMeaning(word) {
-  const meaning = Array.isArray(word?.meaning) ? word.meaning[0] : word?.meaning
-  return repairText(meaning)
-}
-
-function getSleepSeries(system, days = 7) {
-  return getRecentDays(days).map((day) => {
-    const sleep = Number(getDailyLog(system, day.dayKey).checkIn?.sleep)
-    const value = Number.isFinite(sleep) ? clamp(sleep, 0, 24) : 0
-
-    return {
-      ...day,
-      sleep: value,
-      target: SLEEP_TARGET
-    }
-  })
-}
-
-function getHabitSeries(system, days = 7) {
-  return getRecentDays(days).map((day) => {
-    const stats = getHabitCompletionStats(system, day.dayKey)
-
-    return {
-      ...day,
-      completed: stats.completed,
-      total: stats.total,
-      percent: stats.total > 0 ? Math.round((stats.completed / stats.total) * 100) : 0
-    }
-  })
-}
-
-function getHabitDetailSeries(system, habitName, days = 14) {
-  const habit = (system?.habits ?? []).find((entry) => entry.name === habitName)
-
-  return getRecentDays(days).map((day) => {
-    const completed = getDailyLog(system, day.dayKey).habitsCompleted ?? []
-    const scheduled = habitName === "all" || (habit ? isHabitScheduledForDay(habit, day.dayKey) : false)
-    const value = habitName === "all"
-      ? getHabitCompletionStats(system, day.dayKey).completed
-      : scheduled && completed.includes(habitName) ? 1 : 0
-
-    return {
-      ...day,
-      scheduled,
-      value
-    }
-  })
-}
-
-function getRussianSeries(system, days = 14) {
-  return getRecentDays(days).map((day) => ({
-    ...day,
-    studied: getDailyLog(system, day.dayKey).checkIn?.russianReviewed ? 1 : 0
-  }))
-}
-
-function getStreak(series, key) {
-  let streak = 0
-
-  for (let index = series.length - 1; index >= 0; index -= 1) {
-    if (!series[index][key]) break
-    streak += 1
-  }
-
-  return streak
-}
-
-function getAverage(values) {
-  const realValues = values.filter((value) => value > 0)
-  if (realValues.length === 0) return 0
-  return realValues.reduce((sum, value) => sum + value, 0) / realValues.length
-}
-
-function Card({ className = "", children }) {
+function Trend({ data, title, domain, target, format }) {
   return (
-    <section className={`terminal-card violet-card px-4 py-4 sm:px-5 sm:py-5 ${className}`}>
-      {children}
-    </section>
-  )
-}
-
-function StatPill({ label, value }) {
-  return (
-    <div className="rounded-[0.7rem] border border-white/10 bg-white/[0.035] px-3 py-2">
-      <div className="terminal-subtext text-[0.68rem] uppercase tracking-[0.14em]">{label}</div>
-      <div className="mt-1 text-lg font-semibold text-white">{value}</div>
-    </div>
-  )
-}
-
-function QuoteCard({ quote }) {
-  return (
-    <Card className="quote-card">
-      <div className="terminal-label">Quote</div>
-      <div className="mt-3 text-[0.98rem] leading-relaxed text-white/90">&quot;{quote.quote}&quot;</div>
-    </Card>
-  )
-}
-
-function RussianWordCard({ word, studied, streak, rhythm, onToggleStudied, onOpen }) {
-  return (
-    <Card>
-      <div className="flex items-start gap-4">
-        <button type="button" onClick={onOpen} className="magic-tile grid h-16 w-16 shrink-0 place-items-center text-sm font-semibold" aria-label="Open Russian word details">
-          RU
-        </button>
-        <div className="min-w-0 flex-1">
-          <div className="terminal-label">Russian practice</div>
-          <button type="button" onClick={onOpen} className="mt-2 block text-left">
-            <div className="data-title text-[1.55rem] leading-tight text-white">{repairText(word?.word) || "..."}</div>
-            {word?.phonetic ? <div className="terminal-subtext mt-1 text-xs">{repairText(word.phonetic)}</div> : null}
-            <div className="terminal-subtext mt-1 text-sm text-white/70">{getMeaning(word)}</div>
-          </button>
-        </div>
-      </div>
-
-      <div className="mt-4 flex items-center gap-2">
-        {rhythm.map((entry) => (
-          <div
-            key={entry.dayKey}
-            className={`h-2 flex-1 rounded-full ${entry.studied ? "bg-[rgb(var(--accent-strong-rgb))] shadow-[0_0_14px_rgba(var(--accent-rgb),0.55)]" : "bg-white/10"}`}
-            title={`${entry.label}: ${entry.studied ? "studied" : "not yet"}`}
-          />
-        ))}
-      </div>
-
-      <div className="mt-4 flex items-center justify-between gap-3">
-        <div className="terminal-subtext text-xs">{streak} day review streak</div>
-        <button
-          type="button"
-          onClick={onToggleStudied}
-          className={`terminal-button px-3 py-2 text-xs ${studied ? "studied-button" : ""}`}
-        >
-          {studied ? "Reviewed" : "Mark reviewed"}
-        </button>
-      </div>
-    </Card>
-  )
-}
-
-function SleepTracker({ value, average, onSave }) {
-  const [draft, setDraft] = useState(String(value || ""))
-  const numericValue = Number(value) || 0
-  const quality = numericValue >= 7 && numericValue <= 9
-    ? "On target"
-    : numericValue > 0 && numericValue < 7
-      ? "Short"
-      : numericValue > 9
-        ? "Long"
-        : "Not logged"
-
-  function saveSleep(nextValue = draft) {
-    const parsed = clamp(Number(nextValue) || 0, 0, 24)
-    setDraft(String(parsed || ""))
-    onSave(parsed)
-  }
-
-  return (
-    <Card>
-      <div className="flex items-start gap-4">
-        <div className="magic-tile sleep-orb grid h-16 w-16 shrink-0 place-items-center">
-          <span className="sr-only">Sleep</span>
-        </div>
-        <div className="min-w-0 flex-1">
-          <div className="terminal-label">Sleep tracker</div>
-          <div className="mt-2 flex items-end justify-between gap-3">
-            <div>
-              <div className="text-sm text-white/88">Hours slept today</div>
-              <div className="terminal-subtext mt-1 text-xs">{quality}</div>
-            </div>
-            <div className="text-2xl font-bold text-white">{numericValue}h</div>
-          </div>
-        </div>
-      </div>
-
-      <div className="mt-4 grid grid-cols-3 gap-2">
-        <StatPill label="Target" value={`${SLEEP_TARGET}h`} />
-        <StatPill label="Avg" value={`${average.toFixed(1)}h`} />
-        <StatPill label="Today" value={quality} />
-      </div>
-
-      <div className="mt-4 flex gap-2">
-        <input
-          type="number"
-          min="0"
-          max="24"
-          step="0.25"
-          value={draft}
-          onChange={(event) => setDraft(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Enter") saveSleep()
-          }}
-          className="terminal-input min-w-0 flex-1 rounded-[0.65rem] px-3 py-2.5 text-white"
-          placeholder="0"
-        />
-        <button type="button" onClick={() => saveSleep()} className="terminal-button rounded-[0.65rem] px-4 py-2.5 text-xs">Save</button>
-      </div>
-
-      <div className="mt-3 flex gap-2">
-        {[6, 7.5, 8, 9].map((hours) => (
-          <button
-            key={hours}
-            type="button"
-            onClick={() => saveSleep(hours)}
-            className="terminal-button-muted flex-1 rounded-[0.65rem] px-2 py-2 text-[0.68rem]"
-          >
-            {hours}h
-          </button>
-        ))}
-      </div>
-    </Card>
-  )
-}
-
-function ChartCard({ title, subtitle, children, action }) {
-  return (
-    <Card>
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <div className="terminal-label">{title}</div>
-          {subtitle ? <div className="terminal-subtext mt-1 text-xs">{subtitle}</div> : null}
-        </div>
-        {action}
-      </div>
-      <div className="mt-4 h-48 w-full sm:h-56">
-        {children}
-      </div>
-    </Card>
-  )
-}
-
-function SleepChart({ data }) {
-  return (
-    <ChartCard title="Sleep" subtitle="Last 7 days, target line is 8h">
-      <ResponsiveContainer width="100%" height="100%">
-        <AreaChart data={data} margin={{ top: 8, right: 10, left: -20, bottom: 0 }}>
+    <div className="trend-plot">
+      <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={0}>
+        <AreaChart data={data} margin={{ top: 12, right: 12, left: -22, bottom: 0 }} accessibilityLayer>
           <defs>
-            <linearGradient id="sleepGlow" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="rgb(var(--accent-strong-rgb))" stopOpacity={0.92} />
-              <stop offset="100%" stopColor="rgb(var(--accent-rgb))" stopOpacity={0.08} />
+            <linearGradient id={title} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="var(--accent)" stopOpacity={0.46} />
+              <stop offset="100%" stopColor="var(--accent)" stopOpacity={0.025} />
             </linearGradient>
           </defs>
-          <CartesianGrid stroke="rgba(17,17,17,0.08)" vertical={false} />
-          <XAxis dataKey="label" stroke="rgba(17,17,17,0.54)" tickLine={false} axisLine={false} fontSize={11} minTickGap={12} />
-          <YAxis stroke="rgba(17,17,17,0.54)" tickLine={false} axisLine={false} fontSize={11} domain={[0, 12]} />
-          <Tooltip
-            formatter={(value) => [`${value}h`, "Sleep"]}
-            contentStyle={{ background: "#ffffff", border: "1px solid rgba(17, 17, 17, 0.14)", borderRadius: "8px", color: "#111111" }}
-          />
-          <ReferenceLine y={SLEEP_TARGET} stroke="rgba(17,17,17,0.24)" strokeDasharray="4 5" />
-          <Area type="monotone" dataKey="sleep" stroke="rgb(var(--accent-strong-rgb))" strokeWidth={2.5} fill="url(#sleepGlow)" activeDot={{ r: 5 }} />
+          <CartesianGrid stroke="var(--line)" strokeDasharray="3 5" vertical={false} />
+          <XAxis dataKey="label" tick={{ fill: "var(--muted)", fontSize: 10 }} tickLine={false} axisLine={false} minTickGap={20} />
+          <YAxis domain={domain} tick={{ fill: "var(--muted)", fontSize: 10 }} tickLine={false} axisLine={false} allowDecimals={false} width={54} />
+          {target != null ? <ReferenceLine y={target} stroke="var(--muted)" strokeDasharray="4 5" /> : null}
+          <Tooltip formatter={format} cursor={{ stroke: "var(--accent)" }}
+            contentStyle={{ background: "var(--panel)", color: "var(--ink)", borderColor: "var(--line)" }}
+            itemStyle={{ color: "var(--accent)" }} />
+          <Area type="linear" dataKey="value" stroke="var(--accent)" strokeWidth={2} fill={`url(#${title})`}
+            dot={{ r: 2.5, fill: "var(--accent)", strokeWidth: 0 }} activeDot={{ r: 5 }}
+            isAnimationActive="auto" animationDuration={450} />
         </AreaChart>
       </ResponsiveContainer>
-    </ChartCard>
-  )
-}
-
-function HabitChart({ data, detailData, habits, selectedHabit, onSelectedHabitChange }) {
-  const activeHabit = selectedHabit === "all" || habits.some((habit) => habit.name === selectedHabit)
-    ? selectedHabit
-    : "all"
-
-  return (
-    <ChartCard
-      title="Habits"
-      subtitle={activeHabit === "all" ? "Habits fulfilled each day" : `Frequency for ${activeHabit}`}
-      action={(
-        <select
-          value={activeHabit}
-          onChange={(event) => onSelectedHabitChange(event.target.value)}
-          className="terminal-select max-w-[9rem] rounded-[0.65rem] px-2 py-2 text-[0.68rem]"
-        >
-          <option value="all">All habits</option>
-          {habits.map((habit) => (
-            <option key={habit.id} value={habit.name}>{habit.name}</option>
-          ))}
-        </select>
-      )}
-    >
-      <ResponsiveContainer width="100%" height="100%">
-        <BarChart data={activeHabit === "all" ? data : detailData} margin={{ top: 8, right: 10, left: -20, bottom: 0 }}>
-          <defs>
-            <linearGradient id="habitGlow" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="rgb(var(--accent-strong-rgb))" />
-              <stop offset="100%" stopColor="rgb(var(--accent-rgb))" />
-            </linearGradient>
-          </defs>
-          <CartesianGrid stroke="rgba(17,17,17,0.08)" vertical={false} />
-          <XAxis dataKey="label" stroke="rgba(17,17,17,0.54)" tickLine={false} axisLine={false} fontSize={11} minTickGap={12} />
-          <YAxis allowDecimals={false} stroke="rgba(17,17,17,0.54)" tickLine={false} axisLine={false} fontSize={11} domain={[0, "dataMax"]} />
-          <Tooltip
-            formatter={(value, name, item) => {
-              if (activeHabit === "all") {
-                return [`${value} habits`, "Completed"]
-              }
-
-              return [item?.payload?.scheduled ? (value ? "Done" : "Missed") : "Off day", activeHabit]
-            }}
-            contentStyle={{ background: "#ffffff", border: "1px solid rgba(17, 17, 17, 0.14)", borderRadius: "8px", color: "#111111" }}
-          />
-          <Bar dataKey={activeHabit === "all" ? "completed" : "value"} radius={[8, 8, 2, 2]} fill="url(#habitGlow)" />
-        </BarChart>
-      </ResponsiveContainer>
-    </ChartCard>
-  )
-}
-
-function RussianModalContent({ rhythm }) {
-  const currentWord = getRussianWordOfTheDay()
-
-  return (
-    <div className="space-y-3">
-      <Card>
-        <div className="terminal-label">Today&apos;s word</div>
-        <div className="mt-3 data-title text-xl text-white">{repairText(currentWord?.word)}</div>
-        <div className="terminal-subtext mt-1 text-sm">{repairText(currentWord?.phonetic)}</div>
-        <div className="mt-2 text-sm text-white/85">{Array.isArray(currentWord?.meaning) ? currentWord.meaning.map(repairText).join(", ") : repairText(currentWord?.meaning)}</div>
-        <div className="terminal-subtext mt-3 text-sm">{repairText(currentWord?.usage)}</div>
-      </Card>
-
-      <Card>
-        <div className="terminal-label">Review rhythm</div>
-        <div className="mt-3 grid grid-cols-7 gap-2">
-          {rhythm.map((entry) => (
-            <div key={entry.dayKey} className={`rounded-[0.6rem] px-2 py-2 text-center text-[0.68rem] ${entry.studied ? "bg-[rgba(var(--accent-rgb),0.28)] text-white" : "bg-white/5 text-white/45"}`}>
-              {entry.shortLabel}
-            </div>
-          ))}
-        </div>
-      </Card>
-
-      <Card>
-        <div className="terminal-label">Recent words</div>
-        <div className="mt-3 max-h-52 space-y-2 overflow-y-auto pr-1">
-          {Array.from({ length: 7 }, (_, index) => getRussianWordByOffset(-index)).map((entry) => (
-            <div key={`${entry.date.toISOString()}-${entry.word?.id}`} className="rounded-[0.7rem] border border-white/8 bg-black/20 px-3 py-2.5">
-              <div className="flex items-start justify-between gap-3">
-                <div>
-                  <div className="text-sm font-semibold text-white">{repairText(entry.word?.word)}</div>
-                  <div className="terminal-subtext mt-1 text-xs">{repairText(entry.word?.phonetic)}</div>
-                  <div className="terminal-subtext mt-1 text-xs uppercase text-white/65">{getMeaning(entry.word)}</div>
-                </div>
-                <div className="terminal-subtext text-xs text-white/65">{formatWordDate(entry.date)}</div>
-              </div>
-            </div>
-          ))}
-        </div>
-      </Card>
     </div>
   )
 }
 
-function Modal({ open, title, children, onClose }) {
-  if (!open) return null
-
-  return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-3 backdrop-blur-sm sm:items-center">
-      <div className="terminal-modal violet-card w-full max-w-[420px] rounded-[1rem] border border-white/12 px-4 py-4 shadow-[0_0_50px_rgba(var(--accent-rgb),0.22)] sm:px-5 sm:py-5">
-        <div className="section-heading mb-4">
-          <h2 className="data-title text-base text-white">{title}</h2>
-          <button type="button" onClick={onClose} className="terminal-button-muted rounded-[0.65rem] px-3 py-2 text-xs">Close</button>
-        </div>
-        {children}
-      </div>
-    </div>
-  )
+function getMomentum(system, day, today) {
+  if (day !== today && Object.hasOwn(system.habitMomentum ?? {}, day)) return system.habitMomentum[day]
+  if (day !== today && !Object.hasOwn(system.dailyLogs, day)) return null
+  const historical = day === today ? system : {
+    ...system,
+    habits: [...system.habits, ...(system.archivedHabits ?? [])].filter((habit) =>
+      (!habit.createdOn || habit.createdOn <= day) && (!habit.deletedOn || habit.deletedOn > day))
+  }
+  const stats = getHabitCompletionStats(historical, day)
+  return stats.total ? Math.round(stats.progress * 100) : null
 }
 
 export default function Page() {
   const { system, setSystem } = useTeesha()
-  const quote = useMemo(() => getQuoteOfTheDay(), [])
-  const russianWord = useMemo(() => getRussianWordOfTheDay(), [])
-  const [isRussianOpen, setIsRussianOpen] = useState(false)
-  const [selectedHabit, setSelectedHabit] = useState("all")
-  const [burstActive, setBurstActive] = useState(false)
-
+  const [selection, setSelection] = useState("all")
   if (!system) return null
 
-  const todayKey = getDayKey()
-  const todayLog = getDailyLog(system, todayKey)
-  const todayHabitStats = getHabitCompletionStats(system, todayKey)
-  const sleepSeries = getSleepSeries(system)
-  const habitSeries = getHabitSeries(system)
-  const habitDetailSeries = getHabitDetailSeries(system, selectedHabit)
-  const russianSeries = getRussianSeries(system)
-  const russianStreak = getStreak(russianSeries, "studied")
-  const sleepAverage = getAverage(sleepSeries.map((entry) => entry.sleep))
-  const studiedToday = Boolean(todayLog.checkIn?.russianReviewed)
-  const sleepToday = Number(todayLog.checkIn?.sleep) || 0
-  const todayLabel = new Intl.DateTimeFormat("en-US", {
-    weekday: "long",
-    month: "long",
-    day: "numeric"
-  }).format(new Date())
+  const now = new Date()
+  const today = getDayKey(now)
+  const todaySleep = getDailyLog(system, today).checkIn
+  const sleep = todaySleep.sleepLogged ? todaySleep.sleep : null
+  const lastSleep = Object.entries(system.dailyLogs)
+    .filter(([day, log]) => day <= today && log.checkIn.sleepLogged)
+    .sort(([a], [b]) => b.localeCompare(a))[0]
+  const days = recentDays(7, now)
+  const sleepSeries = days.map(({ day, label }) => {
+    const log = getDailyLog(system, day)
+    return { label, value: log.checkIn.sleepLogged ? log.checkIn.sleep : null }
+  })
+  const hours = sleepSeries.map(({ value }) => value).filter((value) => value !== null)
+  const average = hours.length ? hours.reduce((sum, value) => sum + value, 0) / hours.length : null
+  const stats = getHabitCompletionStats(system, today)
+  const momentum = stats.total ? Math.round(stats.progress * 100) : 0
+  const chartHabits = [...system.habits, ...(system.archivedHabits ?? [])]
+  const habit = chartHabits.find((entry) => String(entry.id) === selection)
+  const trendDays = recentDays(habit ? 14 : 7, now)
+  const habitTrend = trendDays.map(({ day, label }) => {
+    if (!habit) return { label, value: getMomentum(system, day, today) }
+    const log = getDailyLog(system, day)
+    const scheduled = isHabitScheduledForDay(habit, day) && (!habit.createdOn || habit.createdOn <= day)
+      && (!habit.deletedOn || habit.deletedOn >= day)
+    const completed = log.habitsCompleted.includes(habit.name) || (habit.deletedOn === day && habit.completedOnDeletion)
+    return { label, value: scheduled ? Number(Boolean(completed)) : null }
+  })
+  const recentAmounts = habit ? Object.entries(system.dailyLogs)
+    .filter(([day, log]) => day <= today && log.habitAmounts?.[habit.id])
+    .sort(([a], [b]) => b.localeCompare(a)).slice(0, 7)
+    .map(([day, log]) => ({ day, ...log.habitAmounts[habit.id] })) : []
+  const latestUnit = recentAmounts[0]?.unit
+  const amountTrend = habit && recentAmounts.length ? trendDays.map(({ day, label }) => {
+    const entry = getDailyLog(system, day).habitAmounts?.[habit.id]
+    return { label, value: entry && entry.unit === latestUnit ? entry.amount : null }
+  }) : null
+  const quote = getQuoteOfTheDay(now)
+  const dateLabel = now.toLocaleDateString("en", { weekday: "long", month: "long", day: "numeric" })
 
-  function triggerFeedback({ fullComplete = false } = {}) {
-    setBurstActive(true)
-
-    if (typeof navigator !== "undefined" && "vibrate" in navigator) {
-      navigator.vibrate(fullComplete ? [45, 60, 45, 60, 45] : [20, 26, 20])
-    }
-
-    document.body.classList.remove("happy-flash")
-    void document.body.offsetWidth
-    document.body.classList.add("happy-flash")
-
-    window.setTimeout(() => {
-      setBurstActive(false)
-      document.body.classList.remove("happy-flash")
-    }, 1000)
-
-  }
-
-  function saveTodayCheckIn(patch) {
-    setSystem((current) => updateDailyLog(current, todayKey, (log) => ({
-      ...log,
-      checkIn: {
-        ...log.checkIn,
-        ...patch
-      }
-    })))
+  function selectHabit(id) {
+    setSelection(String(id))
+    document.getElementById("trends")?.scrollIntoView({ block: "start" })
   }
 
   return (
-    <div className={`mx-auto w-full max-w-[820px] px-4 py-6 sm:px-6 lg:py-10 ${burstActive ? "event-burst" : ""}`}>
-      <div className="app-frame">
-        <div className="app-content space-y-5">
-          <header className="app-header">
-            <div>
-              <div className="terminal-label">Daily practice</div>
-              <h1 className="mt-2 text-3xl font-semibold leading-tight text-white sm:text-4xl">Track the essentials</h1>
-              <p className="terminal-subtext mt-2 max-w-2xl text-sm sm:text-base">
-                {todayLabel}. Habits, sleep, Russian, and the data that belongs to them.
-              </p>
+    <DashboardShell system={system} setSystem={setSystem}>
+      <main id="dashboard">
+        <section className="hero" aria-labelledby="dashboard-title">
+          <div className="hero-circuits" aria-hidden="true" />
+          <div className="hero-copy">
+            <time dateTime={today}>{dateLabel}</time>
+            <h1 id="dashboard-title">Daily<br />dashboard</h1>
+            <div className="hero-stats">
+              <div><span>Habits done</span><strong>{stats.completed} / {stats.total}</strong></div>
+              <div><span>{sleep === null && lastSleep ? "Last sleep" : "Sleep today"}</span><strong>{(sleep ?? lastSleep?.[1].checkIn.sleep) == null ? "—" : `${sleep ?? lastSleep[1].checkIn.sleep}h`}</strong></div>
             </div>
-            <div className="header-metrics">
-              <StatPill label="Habits" value={`${todayHabitStats.completed}/${todayHabitStats.total || 0}`} />
-              <StatPill label="Sleep" value={`${sleepToday}h`} />
-              <StatPill label="Russian" value={`${russianStreak}d`} />
-            </div>
-          </header>
-
-          <div className="practice-flow">
-            <HabitTracker onPositiveTick={({ allDone }) => triggerFeedback({ fullComplete: allDone })} />
-            <SleepTracker
-              value={todayLog.checkIn?.sleep ?? 0}
-              average={sleepAverage}
-              onSave={(value) => {
-                saveTodayCheckIn({ sleep: value })
-                triggerFeedback({ fullComplete: value >= 7 && value <= 9 })
-              }}
-            />
-            <RussianWordCard
-              word={russianWord}
-              studied={studiedToday}
-              streak={russianStreak}
-              rhythm={russianSeries}
-              onToggleStudied={() => {
-                saveTodayCheckIn({ russianReviewed: !studiedToday })
-                if (!studiedToday) triggerFeedback()
-              }}
-              onOpen={() => setIsRussianOpen(true)}
-            />
-            <QuoteCard quote={quote} />
           </div>
+          <div className="momentum" aria-label={`Daily momentum ${momentum} percent`}>
+            <div className="gauge" style={{ "--score": `${momentum}%` }}>
+              <span className="gauge-ring" aria-hidden="true" />
+              <div className="gauge-value"><strong>{momentum}<small>%</small></strong><span>Momentum</span></div>
+            </div>
+            {stats.total === 0 ? <span className="gauge-note">No habits scheduled</span> : null}
+          </div>
+        </section>
 
-          <div className="chart-flow">
-            <SleepChart data={sleepSeries} />
-            <HabitChart
-              data={habitSeries}
-              detailData={habitDetailSeries}
-              habits={system.habits}
-              selectedHabit={selectedHabit}
-              onSelectedHabitChange={setSelectedHabit}
-            />
+        <blockquote className="quote-strip"><span aria-hidden="true">“</span><p>{quote.quote}</p></blockquote>
+
+        <div className="dashboard-grid">
+          <div className="dashboard-column">
+            <HabitTracker onSelectHabit={selectHabit} />
+            <SleepTracker key={today + ":" + sleep} today={sleep} last={lastSleep && { day: lastSleep[0], hours: lastSleep[1].checkIn.sleep }}
+              average={average} onSave={(value) => setSystem((current) => updateDailyLog(current, today, (log) => ({
+                ...log,
+                checkIn: { ...log.checkIn, sleep: value, sleepLogged: true }
+              })))} />
+            <MoneyTracker key={today} />
+            <div className="terminal-card">
+              <h2 className="data-title">Habit reminders</h2>
+              <HabitReminders system={system} setSystem={setSystem} />
+            </div>
+          </div>
+          <div className="dashboard-column">
+            <section id="trends" className="terminal-card">
+              <div className="section-heading gap-2">
+                <div>
+                  <h2 className="data-title">{habit ? "Habit progress" : "Momentum history"}</h2>
+                  <p className="terminal-subtext text-xs mt-2">{habit ? "Last 14 days" : "Last 7 days · Scheduled habits"}</p>
+                </div>
+                <select aria-label="Habit progress chart" className="terminal-select trend-select px-2 py-2 text-xs"
+                  value={habit ? selection : "all"} onChange={(event) => setSelection(event.target.value)}>
+                  <option value="all">All habits</option>
+                  {chartHabits.map((entry) => <option key={entry.id} value={String(entry.id)}>{entry.name}{entry.deletedOn ? " (archived)" : ""}</option>)}
+                </select>
+              </div>
+              <Trend key={habit?.id ?? "momentum"} data={habitTrend} title="habit-trend" domain={habit ? [0, 1] : [0, 100]}
+                format={(value) => habit ? [value ? "Done" : "Missed", habit.name] : [`${value}%`, "Momentum"]} />
+              {amountTrend ? (
+                <div className="amount-history">
+                  <h3 className="data-title">Logged amounts{latestUnit ? ` · ${latestUnit}` : ""}</h3>
+                  <Trend key={habit.id + latestUnit} data={amountTrend} title="amount-trend" domain={[0, "auto"]}
+                    format={(value) => [latestUnit ? `${value} ${latestUnit}` : value, habit.name]} />
+                  <ul>{recentAmounts.map(({ day, amount, unit }) => <li key={day}><time>{day}</time><strong>{amount} {unit}</strong></li>)}</ul>
+                </div>
+              ) : null}
+            </section>
+
+            <section className="terminal-card">
+              <h2 className="data-title">Sleep history</h2>
+              <p className="terminal-subtext text-xs mt-2">Last 7 days · 8h target</p>
+              <Trend data={sleepSeries} title="sleep-trend" domain={[0, (max) => Math.max(max, 10)]}
+                target={8} format={(value) => [`${value}h`, "Sleep"]} />
+            </section>
+
+
           </div>
         </div>
-      </div>
-
-      <Modal open={isRussianOpen} title="Russian practice" onClose={() => setIsRussianOpen(false)}>
-        <RussianModalContent rhythm={russianSeries} />
-      </Modal>
-    </div>
+        <DataControls system={system} />
+      </main>
+    </DashboardShell>
   )
 }

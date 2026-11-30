@@ -107,19 +107,6 @@ function parseDayKey(value) {
   return new Date(year, (month || 1) - 1, day || 1)
 }
 
-function getMonthKeyFromDayKey(dayKey) {
-  return normalizeDayKey(dayKey, "").slice(0, 7)
-}
-
-function getMonthKeyFromDateString(value) {
-  const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? "" : getMonthKey(date)
-}
-
-function isRetainedMonth(monthKey, retainedMonthKeys) {
-  return retainedMonthKeys.includes(normalizeMonthKey(monthKey, ""))
-}
-
 function formatDayKey(date) {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
 }
@@ -179,6 +166,7 @@ function normalizeScheduleBlock(block, index) {
   }
 
   return {
+    ...block,
     id: block?.id ?? `schedule-${index}`,
     start,
     end,
@@ -194,6 +182,7 @@ function normalizeGoalKpi(kpi, index) {
   }
 
   return {
+    ...kpi,
     id: kpi?.id ?? `kpi-${index}-${name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`,
     name,
     target: normalizeNonNegativeNumber(kpi?.target)
@@ -206,6 +195,7 @@ function normalizeMainGoal(mainGoal) {
     .filter(Boolean)
 
   return {
+    ...mainGoal,
     title: normalizeText(mainGoal?.title) || "Set your main goal",
     targetValue: normalizeNonNegativeNumber(mainGoal?.targetValue),
     deadline: normalizeDayKey(mainGoal?.deadline, ""),
@@ -221,6 +211,7 @@ function normalizeTask(task, fallbackDayKey, now) {
   if (!text) return null
 
   return {
+    ...task,
     id: task?.id ?? Date.now() + Math.random(),
     text,
     completed: Boolean(task?.completed),
@@ -236,6 +227,7 @@ function normalizeHabit(habit) {
   if (!name) return null
 
   return {
+    ...habit,
     id: habit?.id ?? Date.now() + Math.random(),
     name,
     repeatDays: normalizeRepeatDays(habit?.repeatDays),
@@ -250,6 +242,7 @@ function normalizeWeeklyGoal(goal, fallbackWeekKey, now) {
   if (!text) return null
 
   return {
+    ...goal,
     id: goal?.id ?? Date.now() + Math.random(),
     text,
     completed: Boolean(goal?.completed),
@@ -264,6 +257,7 @@ function normalizeMonthlyGoal(goal, fallbackMonthKey, now) {
   if (!text) return null
 
   return {
+    ...goal,
     id: goal?.id ?? Date.now() + Math.random(),
     text,
     completed: Boolean(goal?.completed),
@@ -274,7 +268,9 @@ function normalizeMonthlyGoal(goal, fallbackMonthKey, now) {
 
 function normalizeCheckIn(checkIn) {
   return {
+    ...checkIn,
     sleep: normalizeNumber(checkIn?.sleep, 0),
+    sleepLogged: checkIn?.sleepLogged ?? Number(checkIn?.sleep) > 0,
     energy: normalizeNumber(checkIn?.energy, 0),
     mood: normalizeNumber(checkIn?.mood, 0),
     focus: normalizeNumber(checkIn?.focus, 0),
@@ -297,6 +293,7 @@ function normalizeKpiValues(kpis) {
 
 function normalizeDailyLog(log) {
   return {
+    ...log,
     kpis: normalizeKpiValues(log?.kpis),
     moneyEarned: normalizeNonNegativeNumber(log?.moneyEarned),
     tasksCompleted: Math.max(0, Math.floor(normalizeNumber(log?.tasksCompleted, 0))),
@@ -318,6 +315,7 @@ function normalizeMomentumSnapshot(entry, now) {
   const recordedAt = normalizeDateString(entry?.recordedAt ?? entry?.date) ?? new Date(now).toISOString()
 
   return {
+    ...entry,
     dateKey: normalizeDayKey(entry?.dateKey, getDayKey(new Date(recordedAt))),
     score: Math.max(0, Math.min(100, Math.round(score))),
     todayScore: Number.isFinite(todayScore) ? Math.max(0, Math.min(100, Math.round(todayScore))) : 0,
@@ -333,6 +331,7 @@ function emptyDailyLog() {
     habitsCompleted: [],
     checkIn: {
       sleep: 0,
+      sleepLogged: false,
       energy: 0,
       mood: 0,
       focus: 0,
@@ -373,6 +372,7 @@ function migrateLegacyDailyLogs(incoming, todayKey) {
     todayLog.checkIn = normalizeCheckIn({
       ...todayLog.checkIn,
       sleep: latestBio?.sleep ?? todayLog.checkIn.sleep,
+      sleepLogged: latestBio?.sleep != null ? Number(latestBio.sleep) > 0 : todayLog.checkIn.sleepLogged,
       energy: latestBio?.energy ?? todayLog.checkIn.energy,
       mood: latestEmotion?.mood ?? todayLog.checkIn.mood,
       focus: latestEmotion?.focus ?? latestEmotion?.alive ?? todayLog.checkIn.focus,
@@ -417,30 +417,10 @@ function resetMissedHabitStreaks(habits, todayKey) {
   })
 }
 
-function pruneToCurrentWindows(system, now) {
-  const retainedMonthKeys = getRetainedMonthKeys(now)
-
-  return {
-    ...system,
-    tasks: system.tasks.filter((task) => {
-      return isRetainedMonth(getMonthKeyFromDayKey(task.date), retainedMonthKeys)
-    }),
-    weeklyGoals: system.weeklyGoals.filter((goal) => {
-      const createdMonthKey = getMonthKeyFromDateString(goal.createdAt)
-      return isRetainedMonth(createdMonthKey, retainedMonthKeys)
-    }),
-    monthlyGoals: system.monthlyGoals.filter((goal) => isRetainedMonth(goal.monthKey, retainedMonthKeys)),
-    dailyLogs: Object.fromEntries(
-      Object.entries(system.dailyLogs).filter(([dayKey]) => isRetainedMonth(getMonthKeyFromDayKey(dayKey), retainedMonthKeys))
-    ),
-    momentumHistory: system.momentumHistory.filter((entry) => isRetainedMonth(getMonthKeyFromDayKey(entry.dateKey), retainedMonthKeys))
-  }
-}
-
 export function createDefaultSystem(now = new Date()) {
   return {
-    schemaVersion: 3,
-    appName: "Accountability Tracker",
+    schemaVersion: 4,
+    appName: "HABITS",
     themeAccent: DEFAULT_THEME_ACCENT,
     themeMode: "auto",
     schedule: DEFAULT_SCHEDULE,
@@ -478,7 +458,7 @@ export function normalizeSystem(rawSystem, now = new Date()) {
     ...base,
     ...incoming,
     schemaVersion: base.schemaVersion,
-    appName: normalizeText(incoming.appName) || base.appName,
+    appName: base.appName,
     themeAccent: normalizeThemeAccent(incoming.themeAccent),
     themeMode: normalizeThemeMode(incoming.themeMode),
     schedule: (incoming.schedule ?? incoming.routineTemplate ?? base.schedule)
@@ -499,7 +479,9 @@ export function normalizeSystem(rawSystem, now = new Date()) {
     monthlyGoals: (incoming.monthlyGoals ?? [])
       .map((goal) => normalizeMonthlyGoal(goal, monthKey, now))
       .filter(Boolean),
-    dailyLogs: migrateLegacyDailyLogs(incoming, todayKey),
+    dailyLogs: incoming.schemaVersion >= 3
+      ? Object.fromEntries(Object.entries(incoming.dailyLogs ?? {}).map(([day, log]) => [day, normalizeDailyLog(log)]))
+      : migrateLegacyDailyLogs(incoming, todayKey),
     moneyTargetPerDay: normalizeNonNegativeNumber(incoming.moneyTargetPerDay, base.moneyTargetPerDay),
     bankBalance: normalizeNonNegativeNumber(incoming.bankBalance, base.bankBalance),
     momentumHistory: (incoming.momentumHistory ?? [])
@@ -517,7 +499,7 @@ export function normalizeSystem(rawSystem, now = new Date()) {
     [todayKey]: normalizeDailyLog(system.dailyLogs[todayKey] ?? emptyDailyLog())
   }
 
-  return pruneToCurrentWindows(system, now)
+  return system
 }
 
 export function getEmptyDailyLog() {

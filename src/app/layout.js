@@ -13,8 +13,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata = {
-  title: "Accountability Tracker",
-  description: "A reusable accountability tracker for daily execution and reflection.",
+  title: "HABITS",
+  description: "Track habits, sleep, and earnings.",
 };
 
 export default function RootLayout({ children }) {

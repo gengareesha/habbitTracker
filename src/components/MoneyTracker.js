@@ -31,8 +31,7 @@ export default function MoneyTracker() {
     <section className="terminal-card px-4 py-4">
       <div className="section-heading mb-4">
         <div>
-          <div className="terminal-label hot-text">Record Earning</div>
-          <h3 className="data-title mt-2 text-base text-white">Today&apos;s money</h3>
+          <h2 className="data-title">Today&apos;s earnings</h2>
         </div>
         <div className="text-right">
           <div className="text-lg font-semibold text-white">{formatCurrency(todayValue)}</div>
@@ -42,6 +41,7 @@ export default function MoneyTracker() {
 
       <div className="grid grid-cols-[1fr_auto] gap-2">
         <input
+          aria-label="Money earned today"
           type="number"
           inputMode="decimal"
           value={draftValue}
@@ -51,7 +51,7 @@ export default function MoneyTracker() {
               saveMoney()
             }
           }}
-          className="terminal-input px-4 py-3 text-xl font-semibold"
+          className="terminal-input min-w-0 px-4 py-3 text-xl font-semibold"
           placeholder="0"
         />
         <button type="button" onClick={saveMoney} className="terminal-button px-5 py-3 text-sm">Save</button>
