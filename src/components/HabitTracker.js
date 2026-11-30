@@ -116,10 +116,6 @@ export default function HabitTracker({ onPositiveTick, onSelectHabit }) {
       if (typeof navigator !== "undefined" && "vibrate" in navigator) {
         navigator.vibrate([18, 28, 18])
       }
-      document.body.classList.remove("happy-flash")
-      void document.body.offsetWidth
-      document.body.classList.add("happy-flash")
-      window.setTimeout(() => document.body.classList.remove("happy-flash"), 900)
       onPositiveTick?.({ allDone })
     }
   }
@@ -236,43 +232,46 @@ export default function HabitTracker({ onPositiveTick, onSelectHabit }) {
         })}
       </div>
 
-      <div className="mt-4 flex gap-2">
-        <input
-          value={name}
-          onChange={(event) => setName(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Enter") {
-              addHabit()
-            }
-          }}
-          className="terminal-input min-w-0 flex-1 px-3 py-2.5 sm:py-3"
-          aria-label="Habit name"
-          placeholder="Add habit"
-        />
-        <button type="button" onClick={addHabit} className="terminal-button shrink-0 px-3 py-2.5 text-xs sm:px-4 sm:py-3 sm:text-sm">+ Add</button>
-      </div>
+      <details className="disclosure add-habit mt-4">
+        <summary>Add habit</summary>
+        <form className="disclosure-body" onSubmit={(event) => {
+          event.preventDefault()
+          addHabit()
+        }}>
+          <div className="flex gap-2">
+            <input
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              className="terminal-input min-w-0 flex-1 px-3 py-2.5 sm:py-3"
+              aria-label="Habit name"
+              placeholder="Habit name"
+            />
+            <button type="submit" className="terminal-button shrink-0 px-3 py-2.5 text-xs sm:px-4 sm:py-3 sm:text-sm">+ Add</button>
+          </div>
 
-      <div className="mt-3 grid grid-cols-7 gap-1.5">
-        {WEEKDAY_OPTIONS.map((day) => {
-          const selected = repeatDays.includes(day.value)
+          <div className="mt-3 grid grid-cols-7 gap-1.5">
+            {WEEKDAY_OPTIONS.map((day) => {
+              const selected = repeatDays.includes(day.value)
 
-          return (
-            <button
-              key={day.value}
-              type="button"
-              onClick={() => toggleRepeatDay(day.value)}
-              className={`rounded-[0.55rem] border px-1.5 py-2 text-[0.64rem] font-semibold uppercase tracking-[0.08em] transition ${
-                selected
-                  ? "border-[rgba(var(--accent-rgb),0.62)] bg-[rgba(var(--accent-rgb),0.20)] text-white"
-                  : "border-white/8 bg-white/[0.035] text-white/45"
-              }`}
-              aria-pressed={selected}
-            >
-              {day.label}
-            </button>
-          )
-        })}
-      </div>
+              return (
+                <button
+                  key={day.value}
+                  type="button"
+                  onClick={() => toggleRepeatDay(day.value)}
+                  className={`rounded-[0.55rem] border px-1.5 py-2 text-[0.64rem] font-semibold uppercase tracking-[0.08em] transition ${
+                    selected
+                      ? "border-[rgba(var(--accent-rgb),0.62)] bg-[rgba(var(--accent-rgb),0.20)] text-white"
+                      : "border-white/8 bg-white/[0.035] text-white/45"
+                  }`}
+                  aria-pressed={selected}
+                >
+                  {day.label}
+                </button>
+              )
+            })}
+          </div>
+        </form>
+      </details>
 
       <div className="terminal-subtext mt-3 text-xs">Select a habit name for its chart. Hold a habit row to delete it.</div>
     </section>

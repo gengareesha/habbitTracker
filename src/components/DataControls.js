@@ -117,48 +117,50 @@ export default function DataControls({ system }) {
   }
 
   return (
-    <section className="terminal-card data-panel" id="data">
-      <h2 className="data-title">Export data</h2>
-      <div className="data-actions">
-        <button className="terminal-button px-3 py-2" type="button" onClick={() => {
-          try {
-            download("habits-backup.json", JSON.stringify(getBackupPayload(), null, 2), "application/json")
-            setMessage("JSON backup downloaded.")
-          } catch {
-            setMessage("Could not export the JSON backup.")
-          }
-        }}>Export JSON</button>
-        <select aria-label="CSV data type" className="terminal-select px-3 py-2" value={category} onChange={(event) => setCategory(event.target.value)}>
-          <option value="habits">Habits</option>
-          <option value="completions">Completion history</option>
-          <option value="sleep">Sleep</option>
-          <option value="finances">Finances</option>
-        </select>
-        <button className="terminal-button-muted px-3 py-2" type="button" onClick={() => {
-          try {
-            exportCsv(system, category)
-            setMessage("CSV downloaded.")
-          } catch {
-            setMessage("Could not export the CSV.")
-          }
-        }}>Export CSV</button>
-        <label className="terminal-button-muted file-action px-3 py-2">
-          Import JSON <input type="file" accept=".json,application/json" className="sr-only" onChange={chooseBackup} />
-        </label>
-      </div>
-      {message ? <p className="terminal-subtext text-sm mt-3" role="status">{message}</p> : null}
-      {pending ? (
-        <div className="restore-confirm">
-          <p>Replace the active dashboard with this backup? A copy of your current records will be saved first.</p>
-          <div className="data-actions">
-            <button type="button" className="terminal-button px-3 py-2" onClick={restore}>Confirm restore</button>
-            <button type="button" className="terminal-button-muted px-3 py-2" onClick={() => {
-              setPending(null)
-              setMessage("Restore cancelled.")
-            }}>Cancel</button>
-          </div>
+    <details className="terminal-card disclosure" id="data">
+      <summary>Export data</summary>
+      <div className="disclosure-body">
+        <div className="data-actions">
+          <button className="terminal-button px-3 py-2" type="button" onClick={() => {
+            try {
+              download("habits-backup.json", JSON.stringify(getBackupPayload(), null, 2), "application/json")
+              setMessage("JSON backup downloaded.")
+            } catch {
+              setMessage("Could not export the JSON backup.")
+            }
+          }}>Export JSON</button>
+          <select aria-label="CSV data type" className="terminal-select px-3 py-2" value={category} onChange={(event) => setCategory(event.target.value)}>
+            <option value="habits">Habits</option>
+            <option value="completions">Completion history</option>
+            <option value="sleep">Sleep</option>
+            <option value="finances">Finances</option>
+          </select>
+          <button className="terminal-button-muted px-3 py-2" type="button" onClick={() => {
+            try {
+              exportCsv(system, category)
+              setMessage("CSV downloaded.")
+            } catch {
+              setMessage("Could not export the CSV.")
+            }
+          }}>Export CSV</button>
+          <label className="terminal-button-muted file-action px-3 py-2">
+            Import JSON <input type="file" accept=".json,application/json" className="sr-only" onChange={chooseBackup} />
+          </label>
         </div>
-      ) : null}
-    </section>
+        {message ? <p className="terminal-subtext text-sm mt-3" role="status">{message}</p> : null}
+        {pending ? (
+          <div className="restore-confirm">
+            <p>Replace the active dashboard with this backup? A copy of your current records will be saved first.</p>
+            <div className="data-actions">
+              <button type="button" className="terminal-button px-3 py-2" onClick={restore}>Confirm restore</button>
+              <button type="button" className="terminal-button-muted px-3 py-2" onClick={() => {
+                setPending(null)
+                setMessage("Restore cancelled.")
+              }}>Cancel</button>
+            </div>
+          </div>
+        ) : null}
+      </div>
+    </details>
   )
 }

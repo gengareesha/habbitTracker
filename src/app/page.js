@@ -6,7 +6,6 @@ import DashboardShell from "@/components/DashboardShell"
 import DataControls from "@/components/DataControls"
 import HabitReminders from "@/components/HabitReminders"
 import HabitTracker from "@/components/HabitTracker"
-import MoneyTracker from "@/components/MoneyTracker"
 import SleepTracker from "@/components/SleepTracker"
 import { useTeesha } from "@/context/TeeshaContext"
 import { getDailyLog, getHabitCompletionStats, updateDailyLog } from "@/lib/dashboard"
@@ -28,8 +27,8 @@ function Trend({ data, title, domain, target, format }) {
         <AreaChart data={data} margin={{ top: 12, right: 12, left: -22, bottom: 0 }} accessibilityLayer>
           <defs>
             <linearGradient id={title} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="var(--accent)" stopOpacity={0.46} />
-              <stop offset="100%" stopColor="var(--accent)" stopOpacity={0.025} />
+              <stop offset="0%" stopColor="var(--secondary)" stopOpacity={0.5} />
+              <stop offset="100%" stopColor="var(--signal)" stopOpacity={0.08} />
             </linearGradient>
           </defs>
           <CartesianGrid stroke="var(--line)" strokeDasharray="3 5" vertical={false} />
@@ -39,8 +38,8 @@ function Trend({ data, title, domain, target, format }) {
           <Tooltip formatter={format} cursor={{ stroke: "var(--accent)" }}
             contentStyle={{ background: "var(--panel)", color: "var(--ink)", borderColor: "var(--line)" }}
             itemStyle={{ color: "var(--accent)" }} />
-          <Area type="linear" dataKey="value" stroke="var(--accent)" strokeWidth={2} fill={`url(#${title})`}
-            dot={{ r: 2.5, fill: "var(--accent)", strokeWidth: 0 }} activeDot={{ r: 5 }}
+          <Area type="linear" dataKey="value" stroke="var(--secondary)" strokeWidth={2} fill={`url(#${title})`}
+            dot={{ r: 2.5, fill: "var(--signal)", strokeWidth: 0 }} activeDot={{ r: 5 }}
             isAnimationActive="auto" animationDuration={450} />
         </AreaChart>
       </ResponsiveContainer>
@@ -63,6 +62,7 @@ function getMomentum(system, day, today) {
 export default function Page() {
   const { system, setSystem } = useTeesha()
   const [selection, setSelection] = useState("all")
+  const [celebration, setCelebration] = useState(0)
   if (!system) return null
 
   const now = new Date()
@@ -110,7 +110,7 @@ export default function Page() {
   }
 
   return (
-    <DashboardShell system={system} setSystem={setSystem}>
+    <DashboardShell system={system} setSystem={setSystem} celebration={celebration}>
       <main id="dashboard">
         <section className="hero" aria-labelledby="dashboard-title">
           <div className="hero-circuits" aria-hidden="true" />
@@ -135,17 +135,14 @@ export default function Page() {
 
         <div className="dashboard-grid">
           <div className="dashboard-column">
-            <HabitTracker onSelectHabit={selectHabit} />
+            <HabitTracker onSelectHabit={selectHabit} onPositiveTick={({ allDone }) => {
+              if (allDone) setCelebration((count) => count + 1)
+            }} />
             <SleepTracker key={today + ":" + sleep} today={sleep} last={lastSleep && { day: lastSleep[0], hours: lastSleep[1].checkIn.sleep }}
               average={average} onSave={(value) => setSystem((current) => updateDailyLog(current, today, (log) => ({
                 ...log,
                 checkIn: { ...log.checkIn, sleep: value, sleepLogged: true }
               })))} />
-            <MoneyTracker key={today} />
-            <div className="terminal-card">
-              <h2 className="data-title">Habit reminders</h2>
-              <HabitReminders system={system} setSystem={setSystem} />
-            </div>
           </div>
           <div className="dashboard-column">
             <section id="trends" className="terminal-card">
@@ -178,11 +175,17 @@ export default function Page() {
               <Trend data={sleepSeries} title="sleep-trend" domain={[0, (max) => Math.max(max, 10)]}
                 target={8} format={(value) => [`${value}h`, "Sleep"]} />
             </section>
-
-
           </div>
         </div>
-        <DataControls system={system} />
+        <div className="dashboard-tools">
+          <details className="terminal-card disclosure">
+            <summary>Habit reminders</summary>
+            <div className="disclosure-body">
+              <HabitReminders system={system} setSystem={setSystem} />
+            </div>
+          </details>
+          <DataControls system={system} />
+        </div>
       </main>
     </DashboardShell>
   )

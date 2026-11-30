@@ -14,7 +14,7 @@ const geistMono = Geist_Mono({
 
 export const metadata = {
   title: "HABITS",
-  description: "Track habits, sleep, and earnings.",
+  description: "Track habits and sleep.",
 };
 
 export default function RootLayout({ children }) {
